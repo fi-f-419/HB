@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>モバイルオーダーUI比較実験アプリ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Noto Sans JP', 'Inter', system-ui, -apple-system, sans-serif;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen">
+  <div id="app" class="max-w-5xl mx-auto p-3 sm:p-6">
+    <!-- 実験コントロールヘッダー -->
+    <header class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5 mb-4">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">UI実験プロトタイプ</span>
+            <span id="trial-counter" class="text-xs font-semibold text-slate-500">記録: 0件</span>
+          </div>
+          <h1 class="text-xl sm:text-2xl font-black tracking-tight mt-1">🍔 モバイルオーダー所要時間 比較実験</h1>
+          <p class="text-xs sm:text-sm text-slate-500 mt-0.5">注文中の経過時間は非表示です。正解が確定するまで計測が続きます。</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- UI切替 -->
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+            <button id="mode-standard" type="button" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition">UI-A（一般）</button>
+            <button id="mode-fast" type="button" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition">UI-B（時短案）</button>
+          </div>
+
+          <!-- お題選択 -->
+          <select id="mission-select" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500"></select>
+
+          <!-- カウントダウン開始 -->
+          <button id="start-btn" type="button" class="rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black px-4 py-2 text-xs sm:text-sm shadow-sm transition">
+            カウントダウン開始
+          </button>
+
+          <!-- 記録表示 -->
+          <button id="toggle-history-btn" type="button" class="rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold px-3.5 py-2 text-xs sm:text-sm transition">
+            記録を表示
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 通知トースト（誤注文・警告メッセージ用） -->
+    <div id="toast-box" class="hidden mb-4 rounded-2xl border px-4 py-3 text-sm font-bold flex items-start justify-between gap-3">
+      <div id="toast-text"></div>
+      <button id="toast-close" type="button" class="text-xs opacity-70 hover:opacity-100 shrink-0">閉じる</button>
+    </div>
+
+    <!-- お題バナー（カウントダウン後〜注文完了まで表示） -->
+    <section id="mission-banner" class="hidden bg-slate-900 text-white rounded-2xl p-4 sm:p-5 mb-4 shadow-md border-l-8 border-amber-400">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <div class="text-xs font-bold uppercase tracking-wider text-amber-300">注文ミッション（お題）</div>
+          <h2 id="mission-title" class="text-lg sm:text-xl font-black mt-0.5"></h2>
+          <p id="mission-desc" class="text-xs sm:text-sm text-slate-300 mt-1"></p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span id="wrong-badge" class="hidden px-3 py-1 rounded-full text-xs font-black bg-rose-500 text-white">誤注文: 0回</span>
+          <span class="px-3 py-1 rounded-full text-xs font-bold bg-white/10 text-slate-200">⏱ 計測中（非表示）</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- メインステージ -->
+    <main id="stage" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden min-h-[460px]"></main>
+
+    <!-- 実験ログドロワー/セクション -->
+    <section id="history-panel" class="hidden mt-4 bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <h2 class="text-base font-black">📊 実験記録一覧</h2>
+        <button id="clear-history-btn" type="button" class="text-xs font-bold text-rose-600 hover:underline">記録を消去</button>
+      </div>
+      <div id="history-content" class="overflow-x-auto text-sm"></div>
+    </section>
+  </div>
+
+  <!-- UI-A用 商品詳細モーダル -->
+  <div id="detail-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <div id="modal-emoji" class="text-3xl"></div>
+          <h3 id="modal-title" class="text-lg font-black mt-1"></h3>
+          <p id="modal-price" class="text-sm font-bold text-amber-700"></p>
+        </div>
+        <button id="modal-close" type="button" class="rounded-lg px-2.5 py-1 text-sm font-bold bg-slate-100 hover:bg-slate-200">✕</button>
+      </div>
+      <div class="mt-4">
+        <div class="text-xs font-bold text-slate-500 mb-2">カスタマイズ</div>
+        <div id="modal-options" class="space-y-2"></div>
+      </div>
+      <div class="mt-5 flex gap-2">
+        <button id="modal-add-btn" type="button" class="flex-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black py-3 text-sm transition">
+          カートに追加
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // マスターデータ: メニュー
+      const MENU = [
+        { id: 'classic', name: 'クラシックバーガー', category: 'burger', price: 520, emoji: '🍔', desc: 'ジューシーなビーフパティと特製ソース' },
+        { id: 'cheese', name: 'ダブルチーズバーガー', category: 'burger', price: 680, emoji: '🧀', desc: 'チェダーチーズ2枚と厚切りパティ' },
+        { id: 'teriyaki', name: 'てりやきチキンバーガー', category: 'burger', price: 590, emoji: '🍗', desc: '甘辛てりやきダレとマヨネーズ' },
+        { id: 'fries_m', name: 'ポテト M', category: 'side', price: 320, emoji: '🍟', desc: '外サク中ホクの定番ポテト' },
+        { id: 'nugget_5', name: 'チキンナゲット 5P', category: 'side', price: 390, emoji: '🍘', desc: 'ソース付きのひと口チキン' },
+        { id: 'cola_m', name: 'コーラ M', category: 'drink', price: 250, emoji: '🥤', desc: '冷たい炭酸ドリンク' },
+        { id: 'coffee', name: 'アイスコーヒー', category: 'drink', price: 240, emoji: '☕', desc: '深煎りブレンドのアイスコーヒー' }
+      ];
+
+      // オプション定義
+      const OPTIONS = [
+        { id: 'no_pickles', label: 'ピクルス抜き', delta: 0 },
+        { id: 'no_onion', label: 'オニオン抜き', delta: 0 },
+        { id: 'extra_cheese', label: 'チーズ追加', delta: 100 },
+        { id: 'no_ice', label: '氷なし', delta: 0 }
+      ];
+
+      // 共通お題（注文ミッション）
+      const MISSIONS = [
+        {
+          id: 'm1',
+          title: 'お題1: ダブルチーズ（チーズ追加）×1、ポテト M ×1',
+          desc: 'ダブルチーズバーガーに「チーズ追加」を付け、ポテト M を1つ注文してください。',
+          requirements: [
+            { itemId: 'cheese', qty: 1, options: ['extra_cheese'] },
+            { itemId: 'fries_m', qty: 1, options: [] }
+          ]
+        },
+        {
+          id: 'm2',
+          title: 'お題2: クラシック（ピクルス抜き）×2、コーラ M（氷なし）×2',
+          desc: 'クラシックバーガー（ピクルス抜き）を2つと、コーラ M（氷なし）を2つ注文してください。',
+          requirements: [
+            { itemId: 'classic', qty: 2, options: ['no_pickles'] },
+            { itemId: 'cola_m', qty: 2, options: ['no_ice'] }
+          ]
+        },
+        {
+          id: 'm3',
+          title: 'お題3: てりやきチキン ×1、ナゲット 5P ×1、アイスコーヒー ×1',
+          desc: 'てりやきチキンバーガー、チキンナゲット 5P、アイスコーヒーを各1つ注文してください。',
+          requirements: [
+            { itemId: 'teriyaki', qty: 1, options: [] },
+            { itemId: 'nugget_5', qty: 1, options: [] },
+            { itemId: 'coffee', qty: 1, options: [] }
+          ]
+        }
+      ];
+
+      // アプリ状態
+      const state = {
+        uiMode: 'standard', // 'standard' | 'fast'
+        missionId: MISSIONS[0].id,
+        phase: 'idle', // 'idle' | 'countdown' | 'ordering' | 'finished'
+        countdownValue: 3,
+        countdownTimer: null,
+        startTimeMs: null,
+        elapsedMs: 0,
+        wrongAttempts: 0,
+        // UI-A状態
+        standardCategory: 'all',
+        standardCart: [],
+        standardDetailItemId: null,
+        standardDraftOptions: [],
+        // UI-B状態
+        fastCart: [],
+        fastActiveOptItemId: null,
+        // 記録
+        lastResult: null,
+        history: []
+      };
+
+      const el = {
+        trialCounter: document.getElementById('trial-counter'),
+        modeStandard: document.getElementById('mode-standard'),
+        modeFast: document.getElementById('mode-fast'),
+        missionSelect: document.getElementById('mission-select'),
+        startBtn: document.getElementById('start-btn'),
+        toggleHistoryBtn: document.getElementById('toggle-history-btn'),
+        toastBox: document.getElementById('toast-box'),
+        toastText: document.getElementById('toast-text'),
+        toastClose: document.getElementById('toast-close'),
+        missionBanner: document.getElementById('mission-banner'),
+        missionTitle: document.getElementById('mission-title'),
+        missionDesc: document.getElementById('mission-desc'),
+        wrongBadge: document.getElementById('wrong-badge'),
+        stage: document.getElementById('stage'),
+        historyPanel: document.getElementById('history-panel'),
+        historyContent: document.getElementById('history-content'),
+        clearHistoryBtn: document.getElementById('clear-history-btn'),
+        detailModal: document.getElementById('detail-modal'),
+        modalEmoji: document.getElementById('modal-emoji'),
+        modalTitle: document.getElementById('modal-title'),
+        modalPrice: document.getElementById('modal-price'),
+        modalOptions: document.getElementById('modal-options'),
+        modalClose: document.getElementById('modal-close'),
+        modalAddBtn: document.getElementById('modal-add-btn')
+      };
+
+      function getMission() {
+        return MISSIONS.find((m) => m.id === state.missionId) || MISSIONS[0];
+      }
+
+      function getItem(itemId) {
+        return MENU.find((m) => m.id === itemId);
+      }
+
+      function getOptionLabel(optId) {
+        return OPTIONS.find((o) => o.id === optId)?.label || optId;
+      }
+
+      function normalizeOptions(opts) {
+        return [...new Set(opts)].sort();
+      }
+
+      function calcItemUnitPrice(itemId, opts) {
+        const base = getItem(itemId)?.price || 0;
+        const optDelta = (opts || []).reduce((sum, id) => {
+          const found = OPTIONS.find((o) => o.id === id);
+          return sum + (found ? found.delta : 0);
+        }, 0);
+        return base + optDelta;
+      }
+
+      function calcTotalPrice(cart) {
+        return cart.reduce((sum, c) => sum + calcItemUnitPrice(c.itemId, c.options) * c.qty, 0);
+      }
+
+      function formatSec(ms) {
+        return `${(ms / 1000).toFixed(2)}秒`;
+      }
+
+      function showToast(msg, type = 'warn') {
+        el.toastText.textContent = msg;
+        el.toastBox.className =
+          'mb-4 rounded-2xl border px-4 py-3 text-sm font-bold flex items-start justify-between gap-3 ' +
+          (type === 'warn'
+            ? 'bg-rose-50 border-rose-300 text-rose-900'
+            : 'bg-emerald-50 border-emerald-300 text-emerald-900');
+        el.toastBox.classList.remove('hidden');
+      }
+
+      function hideToast() {
+        el.toastBox.classList.add('hidden');
+      }
+
+      function resetCarts() {
+        state.standardCart = [];
+        state.standardDetailItemId = null;
+        state.standardDraftOptions = [];
+        state.fastCart = [];
+        state.fastActiveOptItemId = null;
+        state.wrongAttempts = 0;
+      }
+
+      function evaluateOrder(cart, mission) {
+        const merge = (list) => {
+          const map = new Map();
+          for (const row of list) {
+            const key = `${row.itemId}::${normalizeOptions(row.options || []).join(',')}`;
+            map.set(key, (map.get(key) || 0) + row.qty);
+          }
+          return map;
+        };
+
+        const actual = merge(cart);
+        const expected = merge(mission.requirements);
+
+        if (actual.size !== expected.size) {
+          return { isExact: false, reason: '商品数またはオプションの組み合わせが異なります' };
+        }
+
+        for (const [key, expQty] of expected.entries()) {
+          const actQty = actual.get(key) || 0;
+          if (actQty !== expQty) {
+            const [itemId, optStr] = key.split('::');
+            const name = getItem(itemId)?.name || itemId;
+            const opts = optStr ? optStr.split(',').map(getOptionLabel).join('・') : 'オプションなし';
+            return { isExact: false, reason: `${name}（${opts}）は${expQty}個必要です（現在${actQty}個）` };
+          }
+        }
+        return { isExact: true, reason: 'お題と完全に一致しています' };
+      }
+
+      function startCountdown() {
+        if (state.countdownTimer) {
+          clearInterval(state.countdownTimer);
+          state.countdownTimer = null;
+        }
+        hideToast();
+        resetCarts();
+        state.lastResult = null;
+        state.phase = 'countdown';
+        state.countdownValue = 3;
+        render();
+
+        state.countdownTimer = setInterval(() => {
+          state.countdownValue -= 1;
+          if (state.countdownValue <= 0) {
+            clearInterval(state.countdownTimer);
+            state.countdownTimer = null;
+            state.phase = 'ordering';
+            state.startTimeMs = performance.now();
+            render();
+          } else {
+            render();
+          }
+        }, 1000);
+      }
+
+      function completeOrder() {
+        if (state.phase !== 'ordering') return;
+        const mission = getMission();
+        const cart = state.uiMode === 'standard' ? state.standardCart : state.fastCart;
+
+        if (cart.length === 0) {
+          showToast('カートが空です。商品を追加してから注文を確定してください。', 'warn');
+          return;
+        }
+
+        const evalRes = evaluateOrder(cart, mission);
+        // 誤注文の場合は完了せず、カートをリセットせずに計測を継続
+        if (!evalRes.isExact) {
+          state.wrongAttempts += 1;
+          updateWrongBadge();
+          showToast(
+            `注文が間違っています（${evalRes.reason}・誤注文${state.wrongAttempts}回目）。注文内容はそのまま残っています。修正して再確定してください（計測継続中）。`,
+            'warn'
+          );
+          return;
+        }
+
+        const endTimeMs = performance.now();
+        const elapsedMs = Math.max(0, endTimeMs - (state.startTimeMs || endTimeMs));
+        const totalPrice = calcTotalPrice(cart);
+        const wrongAttempts = state.wrongAttempts;
+
+        hideToast();
+        state.elapsedMs = elapsedMs;
+        state.phase = 'finished';
+        state.lastResult = {
+          id: Date.now(),
+          uiMode: state.uiMode,
+          missionTitle: mission.title,
+          elapsedMs,
+          totalPrice,
+          wrongAttempts,
+          isExact: true,
+          reason: evalRes.reason,
+          items: cart.map((c) => ({
+            name: getItem(c.itemId)?.name || c.itemId,
+            qty: c.qty,
+            options: [...c.options]
+          }))
+        };
+
+        state.history.unshift(state.lastResult);
+        updateTrialCounter();
+        renderHistory();
+        render();
+      }
+
+      function updateWrongBadge() {
+        if (state.wrongAttempts > 0 && state.phase === 'ordering') {
+          el.wrongBadge.textContent = `誤注文: ${state.wrongAttempts}回`;
+          el.wrongBadge.classList.remove('hidden');
+        } else {
+          el.wrongBadge.classList.add('hidden');
+        }
+      }
+
+      function updateTrialCounter() {
+        el.trialCounter.textContent = `記録: ${state.history.length}件`;
+      }
+
+      function updateModeButtons() {
+        const isStd = state.uiMode === 'standard';
+        el.modeStandard.className =
+          'px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition ' +
+          (isStd ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900');
+        el.modeFast.className =
+          'px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition ' +
+          (!isStd ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900');
+      }
+
+      function renderMissionBanner() {
+        const mission = getMission();
+        if (state.phase === 'ordering' || state.phase === 'finished') {
+          el.missionBanner.classList.remove('hidden');
+          el.missionTitle.textContent = mission.title;
+          el.missionDesc.textContent = mission.desc;
+          updateWrongBadge();
+        } else {
+          el.missionBanner.classList.add('hidden');
+        }
+      }
+
+      function renderIdle() {
+        const mission = getMission();
+        el.stage.innerHTML = `
+          <div class="p-8 sm:p-14 text-center flex flex-col items-center justify-center min-h-[460px]">
+            <div class="text-5xl mb-3">⏱️</div>
+            <h2 class="text-xl sm:text-2xl font-black">実験待機中（${state.uiMode === 'standard' ? 'UI-A: 一般' : 'UI-B: 時短案'}）</h2>
+            <p class="text-sm text-slate-600 max-w-lg mt-2">
+              上部の「カウントダウン開始」を押すと3秒カウントダウン後にお題が表示されます。注文中は経過時間を表示しません。
+            </p>
+            <div class="mt-6 bg-slate-50 border border-slate-200 rounded-2xl p-4 max-w-md w-full text-left">
+              <div class="text-xs font-bold text-slate-500">選択中のお題</div>
+              <div class="text-sm font-black mt-1">${mission.title}</div>
+              <div class="text-xs text-slate-600 mt-1">${mission.desc}</div>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderCountdown() {
+        el.stage.innerHTML = `
+          <div class="p-10 text-center flex flex-col items-center justify-center min-h-[460px] bg-slate-950 text-white">
+            <div class="text-xs font-bold tracking-widest uppercase text-amber-400">まもなくお題が表示されます</div>
+            <div class="text-8xl font-black my-4 tabular-nums text-amber-400">${state.countdownValue}</div>
+            <p class="text-sm text-slate-300">準備してください…</p>
+          </div>
+        `;
+      }
+
+      function renderFinished() {
+        const res = state.lastResult;
+        if (!res) return;
+        el.stage.innerHTML = `
+          <div class="p-6 sm:p-10 max-w-2xl mx-auto text-center">
+            <div class="inline-flex items-center px-3 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800">
+              ✅ 正解で注文完了
+            </div>
+            <h2 class="text-2xl sm:text-3xl font-black mt-3">所要時間: ${formatSec(res.elapsedMs)}</h2>
+            <p class="text-sm text-slate-600 mt-2">${res.reason}（合計 ¥${res.totalPrice.toLocaleString()}・誤注文 ${res.wrongAttempts || 0}回）</p>
+
+            <div class="mt-6 bg-slate-50 border border-slate-200 rounded-2xl p-4 text-left">
+              <div class="text-xs font-bold text-slate-500 mb-2">確定した注文内容（${res.uiMode === 'standard' ? 'UI-A' : 'UI-B'}）</div>
+              <ul class="space-y-1.5 text-sm">
+                ${res.items.map((it) => `
+                  <li class="flex items-center justify-between">
+                    <span class="font-bold">${it.name} <span class="text-slate-500 font-normal">${it.options.length ? `(${it.options.map(getOptionLabel).join('・')})` : ''}</span></span>
+                    <span class="font-black">×${it.qty}</span>
+                  </li>
+                `).join('')}
+              </ul>
+            </div>
+
+            <div class="mt-6 flex flex-wrap justify-center gap-3">
+              <button id="retry-same-btn" type="button" class="rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black px-5 py-3 text-sm transition">
+                もう一度挑戦する
+              </button>
+              <button id="switch-ui-retry-btn" type="button" class="rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold px-5 py-3 text-sm transition">
+                ${res.uiMode === 'standard' ? 'UI-B（時短案）に切り替えて挑戦' : 'UI-A（一般）に切り替えて挑戦'}
+              </button>
+            </div>
+          </div>
+        `;
+
+        document.getElementById('retry-same-btn')?.addEventListener('click', startCountdown);
+        document.getElementById('switch-ui-retry-btn')?.addEventListener('click', () => {
+          state.uiMode = res.uiMode === 'standard' ? 'fast' : 'standard';
+          updateModeButtons();
+          startCountdown();
+        });
+      }
+
+      // UI-A: 一般的なモバイルオーダー（カテゴリ＋モーダル＋カート画面）
+      function renderStandardUI() {
+        const cats = [
+          { id: 'all', label: 'すべて' },
+          { id: 'burger', label: 'バーガー' },
+          { id: 'side', label: 'サイド' },
+          { id: 'drink', label: 'ドリンク' }
+        ];
+        const filtered =
+          state.standardCategory === 'all'
+            ? MENU
+            : MENU.filter((m) => m.category === state.standardCategory);
+        const total = calcTotalPrice(state.standardCart);
+        const count = state.standardCart.reduce((s, c) => s + c.qty, 0);
+
+        el.stage.innerHTML = `
+          <div class="grid grid-cols-1 lg:grid-cols-3 min-h-[460px]">
+            <div class="lg:col-span-2 p-4 sm:p-5 border-b lg:border-b-0 lg:border-r border-slate-200">
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <h3 class="text-sm font-black text-slate-700">UI-A: 一般的なモバイルオーダー</h3>
+                <div class="flex gap-1.5 flex-wrap">
+                  ${cats.map((c) => `
+                    <button data-cat="${c.id}" type="button" class="std-cat px-3 py-1 rounded-full text-xs font-bold ${
+                      state.standardCategory === c.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }">${c.label}</button>
+                  `).join('')}
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                ${filtered.map((item) => `
+                  <div class="border border-slate-200 rounded-xl p-3.5 flex flex-col justify-between hover:border-amber-400 transition">
+                    <div>
+                      <div class="text-2xl">${item.emoji}</div>
+                      <div class="font-black text-sm mt-1">${item.name}</div>
+                      <div class="text-xs text-slate-500 mt-0.5">${item.desc}</div>
+                    </div>
+                    <div class="mt-3 flex items-center justify-between">
+                      <span class="font-extrabold text-sm">¥${item.price.toLocaleString()}</span>
+                      <button data-detail="${item.id}" type="button" class="std-detail rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold px-3 py-1.5">
+                        詳細・カスタム
+                      </button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="p-4 sm:p-5 bg-slate-50 flex flex-col justify-between">
+              <div>
+                <h3 class="text-sm font-black mb-3">🛒 カート（${count}点）</h3>
+                ${state.standardCart.length === 0 ? `
+                  <p class="text-xs text-slate-500 py-8 text-center">商品の「詳細・カスタム」から追加してください。</p>
+                ` : `
+                  <ul class="space-y-2.5">
+                    ${state.standardCart.map((c, idx) => {
+                      const item = getItem(c.itemId);
+                      const unit = calcItemUnitPrice(c.itemId, c.options);
+                      return `
+                        <li class="bg-white border border-slate-200 rounded-xl p-3">
+                          <div class="flex items-start justify-between gap-2">
+                            <div>
+                              <div class="text-xs font-black">${item?.name} ×${c.qty}</div>
+                              <div class="text-[11px] text-slate-500">${c.options.length ? c.options.map(getOptionLabel).join('・') : 'オプションなし'}</div>
+                            </div>
+                            <button data-rm="${idx}" type="button" class="std-rm text-xs text-rose-600 font-bold">削除</button>
+                          </div>
+                          <div class="text-right text-xs font-bold text-slate-700 mt-1">¥${(unit * c.qty).toLocaleString()}</div>
+                        </li>
+                      `;
+                    }).join('')}
+                  </ul>
+                `}
+              </div>
+
+              <div class="mt-5 pt-4 border-t border-slate-200">
+                <div class="flex items-center justify-between text-sm font-black mb-3">
+                  <span>合計</span>
+                  <span>¥${total.toLocaleString()}</span>
+                </div>
+                <button id="std-submit-order" type="button" class="w-full rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black py-3 text-sm shadow-sm transition">
+                  注文を確定する
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+
+        document.querySelectorAll('.std-cat').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.standardCategory = btn.dataset.cat;
+            renderStandardUI();
+          });
+        });
+        document.querySelectorAll('.std-detail').forEach((btn) => {
+          btn.addEventListener('click', () => openStandardModal(btn.dataset.detail));
+        });
+        document.querySelectorAll('.std-rm').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.standardCart.splice(Number(btn.dataset.rm), 1);
+            renderStandardUI();
+          });
+        });
+        document.getElementById('std-submit-order')?.addEventListener('click', completeOrder);
+      }
+
+      function openStandardModal(itemId) {
+        const item = getItem(itemId);
+        if (!item) return;
+        state.standardDetailItemId = itemId;
+        state.standardDraftOptions = [];
+        el.modalEmoji.textContent = item.emoji;
+        el.modalTitle.textContent = item.name;
+        el.modalPrice.textContent = `基本 ¥${item.price.toLocaleString()}`;
+        renderModalOptions();
+        el.detailModal.classList.remove('hidden');
+      }
+
+      function renderModalOptions() {
+        el.modalOptions.innerHTML = OPTIONS.map((opt) => {
+          const checked = state.standardDraftOptions.includes(opt.id);
+          return `
+            <label class="flex items-center justify-between p-2.5 rounded-xl border ${checked ? 'border-amber-500 bg-amber-50' : 'border-slate-200'} cursor-pointer text-sm">
+              <span class="flex items-center gap-2 font-bold">
+                <input type="checkbox" data-opt="${opt.id}" ${checked ? 'checked' : ''} class="modal-opt-cb accent-amber-500" />
+                ${opt.label}
+              </span>
+              <span class="text-xs text-slate-500">${opt.delta ? `+¥${opt.delta}` : '無料'}</span>
+            </label>
+          `;
+        }).join('');
+
+        document.querySelectorAll('.modal-opt-cb').forEach((cb) => {
+          cb.addEventListener('change', () => {
+            const id = cb.dataset.opt;
+            if (cb.checked) {
+              if (!state.standardDraftOptions.includes(id)) state.standardDraftOptions.push(id);
+            } else {
+              state.standardDraftOptions = state.standardDraftOptions.filter((x) => x !== id);
+            }
+            renderModalOptions();
+          });
+        });
+      }
+
+      function addCartItem(cart, itemId, options) {
+        const norm = normalizeOptions(options || []);
+        const found = cart.find(
+          (c) => c.itemId === itemId && normalizeOptions(c.options).join(',') === norm.join(',')
+        );
+        if (found) {
+          found.qty += 1;
+        } else {
+          cart.push({ itemId, qty: 1, options: norm });
+        }
+      }
+
+      // UI-B: 時短改善UI（全品一覧・ワンタップ増減・インラインカスタム・上下2箇所に確定ボタン）
+      function renderFastUI() {
+        const total = calcTotalPrice(state.fastCart);
+        const cartCount = state.fastCart.reduce((s, c) => s + c.qty, 0);
+
+        el.stage.innerHTML = `
+          <div class="p-4 sm:p-6 pb-28 relative">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 class="text-sm font-bold text-emerald-700">UI-B: 全品一覧・ワンタップ増減・インラインカスタム</h3>
+                <p class="text-xs text-slate-500">画面遷移なしで追加＆カスタム可能。右上または下部バーから確定できます。</p>
+              </div>
+              <button
+                id="fast-submit-order-top"
+                type="button"
+                class="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold px-4 py-2 rounded-xl text-xs sm:text-sm shadow-sm transition shrink-0"
+              >
+                注文を確定する (${cartCount}点)
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              ${MENU.map((item) => {
+                const matchingRows = state.fastCart.filter((c) => c.itemId === item.id);
+                const itemQty = matchingRows.reduce((s, c) => s + c.qty, 0);
+                const isOptOpen = state.fastActiveOptItemId === item.id;
+                return `
+                  <div class="border border-slate-200 rounded-xl p-3.5 bg-white">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="font-black text-sm truncate">${item.emoji} ${item.name} <span class="text-slate-500 font-bold">¥${item.price}</span></div>
+                        <div class="text-[11px] text-slate-500 truncate">${item.desc}</div>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <button data-fast-dec="${item.id}" type="button" class="fast-dec w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 font-black text-base">-</button>
+                        <span class="w-6 text-center text-sm font-black tabular-nums">${itemQty}</span>
+                        <button data-fast-inc="${item.id}" type="button" class="fast-inc w-8 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-base">+</button>
+                        <button data-fast-opt-toggle="${item.id}" type="button" class="fast-opt-toggle px-2.5 h-8 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-bold">カスタム</button>
+                      </div>
+                    </div>
+
+                    ${matchingRows.length ? `
+                      <div class="mt-2 flex flex-wrap gap-1.5">
+                        ${matchingRows.map((row) => {
+                          const globalIdx = state.fastCart.indexOf(row);
+                          const label = row.options.length ? row.options.map(getOptionLabel).join('・') : '標準';
+                          return `
+                            <span class="inline-flex items-center gap-1 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg px-2 py-0.5 text-[11px] font-bold">
+                              ${label} ×${row.qty}
+                              <button data-fast-row-inc="${globalIdx}" type="button" class="fast-row-inc px-1 hover:text-emerald-600">+</button>
+                              <button data-fast-row-dec="${globalIdx}" type="button" class="fast-row-dec px-1 hover:text-rose-600">-</button>
+                            </span>
+                          `;
+                        }).join('')}
+                      </div>
+                    ` : ''}
+
+                    ${isOptOpen ? `
+                      <div class="mt-2.5 pt-2.5 border-t border-slate-100 flex flex-wrap gap-1.5">
+                        ${OPTIONS.map((opt) => `
+                          <button data-fast-add-opt="${item.id}" data-opt="${opt.id}" type="button" class="fast-add-opt px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold">
+                            + ${opt.label}${opt.delta ? ` (+¥${opt.delta})` : ''}
+                          </button>
+                        `).join('')}
+                      </div>
+                    ` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- 画面下部固定の即確定バー（視認性強化） -->
+          <div class="sticky bottom-0 z-30 bg-slate-900 text-white px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4 border-t-2 border-emerald-400 shadow-[0_-8px_24px_rgba(15,23,42,0.28)]">
+            <div class="min-w-0">
+              <div class="text-xs text-slate-300">選択中: <strong class="text-white">${cartCount}点</strong> / 合計 <strong class="text-amber-400">¥${total.toLocaleString()}</strong></div>
+              <div class="text-[11px] text-slate-400 truncate">
+                ${state.fastCart.map((c) => {
+                  const n = getItem(c.itemId)?.name;
+                  const o = c.options.length ? `[${c.options.map(getOptionLabel).join(',')}]` : '';
+                  return `${n}${o}×${c.qty}`;
+                }).join('、') || '右の＋ボタンで追加'}
+              </div>
+            </div>
+            <button
+              id="fast-submit-order"
+              type="button"
+              class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black px-5 py-3 rounded-xl text-sm shrink-0 shadow-md ring-2 ring-emerald-300/60 transition"
+            >
+              注文を確定する
+            </button>
+          </div>
+        `;
+
+        bindFastEvents();
+      }
+
+      function bindFastEvents() {
+        document.querySelectorAll('.fast-inc').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            addCartItem(state.fastCart, btn.dataset.fastInc, []);
+            renderFastUI();
+          });
+        });
+
+        document.querySelectorAll('.fast-dec').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.fastDec;
+            const idx = state.fastCart.findIndex((c) => c.itemId === id);
+            if (idx !== -1) {
+              if (state.fastCart[idx].qty > 1) state.fastCart[idx].qty -= 1;
+              else state.fastCart.splice(idx, 1);
+              renderFastUI();
+            }
+          });
+        });
+
+        document.querySelectorAll('.fast-opt-toggle').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.fastOptToggle;
+            state.fastActiveOptItemId = state.fastActiveOptItemId === id ? null : id;
+            renderFastUI();
+          });
+        });
+
+        document.querySelectorAll('.fast-add-opt').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            addCartItem(state.fastCart, btn.dataset.fastAddOpt, [btn.dataset.opt]);
+            renderFastUI();
+          });
+        });
+
+        document.querySelectorAll('.fast-row-inc').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const row = state.fastCart[Number(btn.dataset.fastRowInc)];
+            if (row) {
+              row.qty += 1;
+              renderFastUI();
+            }
+          });
+        });
+
+        document.querySelectorAll('.fast-row-dec').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.fastRowDec);
+            const row = state.fastCart[idx];
+            if (!row) return;
+            if (row.qty > 1) row.qty -= 1;
+            else state.fastCart.splice(idx, 1);
+            renderFastUI();
+          });
+        });
+
+        document.getElementById('fast-submit-order')?.addEventListener('click', completeOrder);
+        document.getElementById('fast-submit-order-top')?.addEventListener('click', completeOrder);
+      }
+
+      function renderHistory() {
+        if (state.history.length === 0) {
+          el.historyContent.innerHTML = '<p class="text-slate-500 text-xs">まだ記録がありません。</p>';
+          return;
+        }
+        el.historyContent.innerHTML = `
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 text-slate-500">
+                <th class="py-2 pr-3">UI</th>
+                <th class="py-2 pr-3">お題</th>
+                <th class="py-2 pr-3">時間</th>
+                <th class="py-2 pr-3">誤注文</th>
+                <th class="py-2">判定</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${state.history.map((h) => `
+                <tr class="border-b border-slate-100">
+                  <td class="py-2 pr-3 font-bold">${h.uiMode === 'standard' ? 'UI-A' : 'UI-B'}</td>
+                  <td class="py-2 pr-3">${h.missionTitle}</td>
+                  <td class="py-2 pr-3 font-extrabold tabular-nums">${formatSec(h.elapsedMs)}</td>
+                  <td class="py-2 pr-3 tabular-nums">${h.wrongAttempts || 0}回</td>
+                  <td class="py-2">${h.isExact ? '✅ 一致' : '⚠️ 相違'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      }
+
+      function render() {
+        updateModeButtons();
+        renderMissionBanner();
+
+        if (state.phase === 'idle') {
+          renderIdle();
+        } else if (state.phase === 'countdown') {
+          renderCountdown();
+        } else if (state.phase === 'finished') {
+          renderFinished();
+        } else {
+          if (state.uiMode === 'standard') renderStandardUI();
+          else renderFastUI();
+        }
+      }
+
+      // 初期化
+      function init() {
+        el.missionSelect.innerHTML = MISSIONS.map(
+          (m) => `<option value="${m.id}">${m.title}</option>`
+        ).join('');
+        el.missionSelect.value = state.missionId;
+
+        el.missionSelect.addEventListener('change', (e) => {
+          state.missionId = e.target.value;
+          if (state.phase === 'idle') renderIdle();
+        });
+
+        el.modeStandard.addEventListener('click', () => {
+          state.uiMode = 'standard';
+          render();
+        });
+
+        el.modeFast.addEventListener('click', () => {
+          state.uiMode = 'fast';
+          render();
+        });
+
+        el.startBtn.addEventListener('click', startCountdown);
+
+        el.toggleHistoryBtn.addEventListener('click', () => {
+          el.historyPanel.classList.toggle('hidden');
+          renderHistory();
+        });
+
+        el.clearHistoryBtn.addEventListener('click', () => {
+          state.history = [];
+          updateTrialCounter();
+          renderHistory();
+        });
+
+        el.toastClose.addEventListener('click', hideToast);
+
+        el.modalClose.addEventListener('click', () => {
+          el.detailModal.classList.add('hidden');
+        });
+
+        el.modalAddBtn.addEventListener('click', () => {
+          if (!state.standardDetailItemId) return;
+          addCartItem(state.standardCart, state.standardDetailItemId, state.standardDraftOptions);
+          el.detailModal.classList.add('hidden');
+          if (state.phase === 'ordering' && state.uiMode === 'standard') {
+            renderStandardUI();
+          }
+        });
+
+        updateTrialCounter();
+        render();
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
